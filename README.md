@@ -1,29 +1,65 @@
-# Counts_for_me — MVP
+# Counts_for_me — audit de troupeau par drone + IA
 
-Architecture UML : [docs/architecture.md](docs/architecture.md)
+Un vol de drone → l'IA compte et reconnaît les bovins → l'éleveur valide → un **certificat d'audit vérifiable**
+(banque, assureur, acheteur) et un **tableau de bord de gestion** (valeur, charge du pâturage, croît, animaux à vérifier).
 
-- `backend/` Django + DRF (exploitations, bovins, missions, médias, observations, alertes, audit, rapport, module Halisi isolé)
-- `backend/core/ai.py` détection YOLO (+ tuiles SAHI), projection au sol, métadonnées DJI
-- `backend/core/video.py` comptage vidéo : BoT-SORT + compensation du mouvement du drone + recollage des pistes
-- `backend/core/reid.py` ré-identification individuelle MegaDescriptor (repli couleur)
-- `ml/` téléchargement des données open source, entraînement et évaluation — **voir [ml/README.md](ml/README.md)**
-- `frontend/` React + TS + Leaflet (Tableau de bord, Missions, Carte, Registre)
-- `android/` squelette DJI MSDK V5
+Architecture UML et modules : [docs/architecture.md](docs/architecture.md)
 
+## Démarrage rapide (démo en 2 minutes)
 ```bash
-cd backend && pip install -r requirements.txt && python manage.py migrate && python manage.py runserver
+cd backend && pip install -r requirements.txt && python manage.py migrate && python manage.py seed_demo && python manage.py runserver
 ```
 ```bash
 cd frontend && npm install && npm run dev
 ```
-Ou : `docker compose up` pour l'API + PostGIS.
+Ouvrir http://localhost:5173 — identifiant **demo**, mot de passe **demo1234** (exploitation de 52 bovins près de
+Lubumbashi, 4 recensements mensuels, 2 certificats). Ou `docker compose up` pour l'API + PostGIS + données de démo, puis le front comme ci-dessus.
+
+## Parcours éleveur
+1. **Exploitation** : position, superficie, capacité de charge (UBT/ha), prix par catégorie.
+2. **Registre** : saisie ou import CSV ; âge, catégorie et UBT calculés ; statut (actif, vendu, mort, perdu) daté.
+3. **Mission** : import des photos/vidéos du drone (ou envoi par l'application Android DJI) + télémétrie facultative.
+4. **Analyse IA** : comptage sans doublon, géolocalisation, suggestion d'identité ; validation en un clic.
+5. **Certificat** : empreinte SHA-256 + QR code ; page publique `/verify/<empreinte>` qui détecte toute altération.
+6. **Tableau de bord** : effectif, UBT, valeur, charge, indice de confiance (A–D), tendance des recensements,
+   composition, animaux à vérifier (prioritaires si manqués plusieurs fois), mouvements 12 mois, alertes à traiter.
+
+Règle métier : un animal non vu n'est jamais déclaré perdu ou volé — il est « non observé, à vérifier ».
+
+## Structure
+| Dossier | Responsabilité |
+|---|---|
+| `backend/accounts` | inscription, jeton d'authentification, intégration Halisi (vérification opérateur) |
+| `backend/farms` | exploitations, registre des bovins, import/export CSV |
+| `backend/missions` | missions, médias, observations, alertes ; services `analysis`, `audit`, `telemetry` ; `seed_demo` |
+| `backend/analytics` | `calculators.py` (calculs métier purs), tableau de bord, carte |
+| `backend/reports` | rapport imprimable, certificat (SHA-256, QR), vérification publique |
+| `backend/vision` | IA sans Django : détection YOLO + SAHI, suivi vidéo BoT-SORT, ré-id MegaDescriptor, projection au sol |
+| `backend/common` | filtrage par propriétaire, utilitaires de test |
+| `frontend/src` | `api/` client typé · `components/` UI et graphiques · `pages/` · `context/` exploitation courante |
+| `ml/` | données open source, entraînement et évaluation du détecteur — voir [ml/README.md](ml/README.md) |
+| `android/` | squelette DJI MSDK V5 |
+
+## Configuration
+| Variable | Rôle |
+|---|---|
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST` | PostgreSQL (SQLite sinon) |
+| `PUBLIC_WEB_URL` | URL du front utilisée dans les QR codes de certificat |
+| `CFM_WEIGHTS`, `CFM_CLASSES`, `CFM_CONF`, `CFM_SLICE` | détecteur (par défaut `backend/models/cattle.pt` s'il existe, sinon YOLO COCO « cow ») |
+| `CFM_REID` | `hsv` pour forcer la ré-id couleur (sans téléchargement de MegaDescriptor) |
+| `HALISI_BASE_URL`, `HALISI_API_KEY` | API Halisi |
+
+Télémétrie CSV : `file,lat,lon,altitude,yaw,pitch` (altitude = hauteur relative au décollage, en mètres).
+Registre CSV : `tag,name,breed,sex,birth_date,age_years,weight_kg,status,exit_date` (séparateur `,` ou `;`).
 
 ## Tests
 ```bash
-cd backend && python manage.py test core        # 29 tests (API, audit, projection, métadonnées DJI, ré-id, suivi vidéo, YOLO réel si yolov8n.pt présent)
+cd backend && python manage.py test        # 49 tests : calculs métier, API, audit, certificat, CSV, démo, projection, ré-id, suivi vidéo, YOLO réel si yolov8n.pt présent
 ```
 ```bash
-# E2E navigateur (API sur :8000 avec CFM_CLASSES=17 pour l'image de test, front sur :5173)
-node e2e/demo.cjs backend/core/tests/data/herd.jpg
+cd frontend && npm run build               # vérification TypeScript + build
 ```
-Télémétrie CSV : `file,lat,lon,altitude,yaw,pitch` (altitude = hauteur relative au décollage, en mètres).
+```bash
+# E2E navigateur du parcours complet (API sur :8000 lancée avec CFM_CLASSES=17 car l'image de test montre des chevaux, front sur :5173)
+node e2e/demo.cjs backend/common/testdata/herd.jpg
+```

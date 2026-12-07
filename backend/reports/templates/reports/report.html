@@ -1,0 +1,33 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Rapport {{ r.mission }}</title>
+<style>
+  body{font-family:system-ui,sans-serif;color:#191919;max-width:900px;margin:24px auto;padding:0 16px}
+  h1{font-size:22px;margin-bottom:4px} h2{font-size:16px;margin-top:28px;border-bottom:1px solid #e5e5e5;padding-bottom:4px}
+  .muted{color:#666} .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:16px}
+  .kpi{border:1px solid #e5e5e5;border-radius:8px;padding:12px} .kpi b{display:block;font-size:24px}
+  table{border-collapse:collapse;width:100%;font-size:13px} td,th{border-bottom:1px solid #eee;padding:6px;text-align:left}
+  .cert{display:flex;gap:16px;align-items:center;border:1px solid #0aac23;border-radius:8px;padding:12px;margin-top:20px}
+  code{font-size:11px;word-break:break-all} img{border-radius:6px;margin:4px}
+  @media print{button{display:none}}
+</style></head><body>
+<h1>Rapport d'inspection — {{ r.mission }}</h1>
+<div class="muted">{{ r.farm }} ({{ r.owner }}) · vol du {{ r.date }} · {{ r.type }} · statut : {{ r.status }}</div>
+<div class="kpis">
+  <div class="kpi"><span class="muted">Attendus (registre)</span><b>{{ r.metrics.expected }}</b></div>
+  <div class="kpi"><span class="muted">Détectés</span><b>{{ r.metrics.detected }}</b></div>
+  <div class="kpi"><span class="muted">Identifiés</span><b>{{ r.metrics.identified }}</b></div>
+  <div class="kpi"><span class="muted">Indice de confiance</span><b>{{ r.metrics.confidence_index }}/100 ({{ r.metrics.grade }})</b></div>
+</div>
+<p class="muted">Concordance du comptage {{ r.metrics.count_agreement_pct }} % · identification {{ r.metrics.identification_pct }} % ·
+localisation {{ r.metrics.localisation_pct }} %. Un animal non observé n'est pas déclaré perdu : il est à vérifier.</p>
+{% if r.certificate %}<div class="cert">{{ qr|safe }}<div><b>Certificat d'audit</b><br>émis le {{ r.certificate.issued_at }}<br>
+empreinte SHA-256 : <code>{{ r.certificate.hash }}</code><br><span class="muted">Vérification : {{ verify_url }}</span></div></div>{% endif %}
+<h2>Non observés pendant cette mission</h2>
+<ul>{% for n in r.not_observed %}<li>{{ n.tag }}{% if n.level == "serious" %} — prioritaire (plusieurs missions){% endif %}</li>{% empty %}<li>Aucun</li>{% endfor %}</ul>
+<h2>Observations</h2>
+<table><tr><th>#</th><th>Bovin</th><th>Latitude</th><th>Longitude</th><th>Localisation</th><th>Confiance</th></tr>
+{% for o in r.observations %}<tr><td>{{ o.id }}</td><td>{{ o.cow_tag|default:"non identifié" }}</td><td>{{ o.lat|default:"—" }}</td>
+<td>{{ o.lon|default:"—" }}</td><td>{{ o.loc_confidence }}</td><td>{{ o.confidence }}</td></tr>{% endfor %}</table>
+<h2>Alertes</h2><ul>{% for a in r.alerts %}<li>{{ a.message }}</li>{% empty %}<li>Aucune</li>{% endfor %}</ul>
+<h2>Photographies</h2>{% for p in r.photos %}<img src="{{ p }}" width="280">{% endfor %}
+<p><button onclick="print()">Imprimer / enregistrer en PDF</button></p>
+</body></html>

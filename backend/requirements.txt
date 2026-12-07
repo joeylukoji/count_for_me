@@ -9,3 +9,4 @@ timm
 scipy
 lap
 huggingface_hub
+segno

@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.getenv("SECRET_KEY", "dev")
@@ -6,7 +7,8 @@ DEBUG = True
 ALLOWED_HOSTS = ["*"]
 INSTALLED_APPS = ["django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions",
                   "django.contrib.admin", "django.contrib.messages", "django.contrib.staticfiles",
-                  "rest_framework", "rest_framework.authtoken", "corsheaders", "core"]
+                  "rest_framework", "rest_framework.authtoken", "corsheaders",
+                  "accounts", "farms", "missions", "analytics", "reports"]
 MIDDLEWARE = ["corsheaders.middleware.CorsMiddleware", "django.contrib.sessions.middleware.SessionMiddleware",
               "django.middleware.common.CommonMiddleware", "django.contrib.auth.middleware.AuthenticationMiddleware",
               "django.contrib.messages.middleware.MessageMiddleware"]
@@ -31,3 +33,6 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
 }
 DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 ** 2
+PUBLIC_WEB_URL = os.getenv("PUBLIC_WEB_URL", "http://localhost:5173")  # lien des QR codes de certificat
+if "test" in sys.argv:  # tests rapides et hors ligne : ré-identification couleur
+    os.environ.setdefault("CFM_REID", "hsv")

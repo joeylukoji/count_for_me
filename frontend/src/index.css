@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+/* Rôles de couleur des graphiques (palette de référence validée : skill dataviz) */
+:root {
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e5e5e5;
+  --series-1: #257de0; /* attendus */
+  --series-2: #f47230; /* détectés */
+  --seq-bar: #2370cd;
+  --good: #0aac23;
+  --warning: #fbb315;
+  --serious: #f18a59;
+  --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #333333;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --seq-bar: #338ced;
+  }
+}
+body { @apply bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100 antialiased; }

@@ -4,6 +4,8 @@ services:
     environment: { POSTGRES_DB: cfm, POSTGRES_USER: cfm, POSTGRES_PASSWORD: cfm }
   api:
     build: ./backend
-    environment: { DB_NAME: cfm, DB_USER: cfm, DB_PASSWORD: cfm, DB_HOST: db }
+    environment: { DB_NAME: cfm, DB_USER: cfm, DB_PASSWORD: cfm, DB_HOST: db, PUBLIC_WEB_URL: "http://localhost:5173" }
+    # seed_demo recrée le compte demo/demo1234 à chaque démarrage
+    command: sh -c "python manage.py migrate && python manage.py seed_demo && python manage.py runserver 0.0.0.0:8000"
     ports: ["8000:8000"]
     depends_on: [db]

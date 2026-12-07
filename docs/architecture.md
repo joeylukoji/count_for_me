@@ -6,6 +6,7 @@ flowchart LR
   Eleveur((Éleveur/Opérateur))
   Drone((Drone DJI SDK))
   Halisi((API Halisi))
+  Tiers((Banque / assureur / acheteur))
   subgraph Counts_for_me
     UC1[Gérer exploitation]
     UC2[Gérer registre bovins]
@@ -19,8 +20,16 @@ flowchart LR
     UC10[Audit registre vs observé]
     UC11[Consulter rapport/alertes]
     UC12[Vérifier identité opérateur]
+    UC13[Valider les identités suggérées]
+    UC14[Certifier l'audit]
+    UC15[Vérifier un certificat - public]
+    UC16[Piloter le troupeau : valeur, charge, croît]
+    UC17[Importer / exporter le registre CSV]
+    UC18[Traiter les alertes]
   end
-  Eleveur --> UC1 & UC2 & UC3 & UC4 & UC5 & UC9 & UC11
+  Eleveur --> UC1 & UC2 & UC3 & UC4 & UC5 & UC9 & UC11 & UC13 & UC14 & UC16 & UC17 & UC18
+  Tiers --> UC15
+  UC14 -.include.-> UC10
   UC5 --- Drone
   UC6 -.include.-> UC8
   UC6 -.extend.-> UC7
@@ -80,12 +89,12 @@ flowchart TD
 ```mermaid
 classDiagram
   class User
-  class Farm { name; owner; lat; lon; area_ha; boundary }
-  class Cow { tag; name; breed; sex; birth_date; age_years; photo; id_status }
-  class Mission { name; type; date; status; source }
+  class Farm { name; owner; lat; lon; area_ha; boundary; capacity_ubt_ha; currency; prices }
+  class Cow { tag; name; breed; sex; birth_date; age_years; weight_kg; photo; id_status; status; exit_date; age(); category() }
+  class Mission { name; type; date; status; source; detected_count; certificate; certificate_hash; expected_cows() }
   class Media { file; kind; lat; lon; altitude; yaw; pitch; taken_at; annotated }
   class Observation { bbox; confidence; track_id; duplicate; lat; lon; loc_confidence; suggested_cow; match_score; crop }
-  class Alert { kind; message; resolved }
+  class Alert { kind; level; message; resolved }
   User "1" --> "*" Farm
   Farm "1" --> "*" Cow
   Farm "1" --> "*" Mission
@@ -123,13 +132,15 @@ Notes : Halisi n'est utilisé que pour ce que sa documentation supporte (ex. vé
 
 ## 6. Choix d'implémentation
 - **Authentification** : token DRF ; chaque utilisateur ne voit que ses exploitations (et tout ce qui en dépend).
-- **Comptage** : YOLOv8 (COCO « cow », configurable via `CFM_CLASSES`). Vidéo : ByteTrack, 1 track = 1 animal.
+- **Comptage** : YOLO (modèle affiné `backend/models/cattle.pt` s'il existe, sinon COCO « cow », configurable via `CFM_CLASSES`).
+  Vidéo : BoT-SORT + recollage des pistes (section 7), 1 animal unique = 1 observation.
   Photos multiples : une détection projetée à moins de 3 m d'une détection d'une autre photo est marquée `duplicate`.
 - **Géolocalisation** : GPS EXIF + XMP DJI (`RelativeAltitude`, `GimbalYawDegree`, `GimbalPitchDegree`) ou CSV de télémétrie ;
   projection sténopé sur sol plat. Précision `estimee` / `approximative` (position du drone) / `inconnue`.
-- **Identification** : signature couleur (histogramme HSV) comparée aux photos de référence → *suggestion* seulement ;
-  l'identification n'est comptée qu'après validation manuelle (`/observations/{id}/assign/`).
-- **Audit** : registre − observés validés → alertes « non observé — à vérifier » ; détections > registre → alerte d'incohérence.
+- **Identification** : embeddings MegaDescriptor (repli : histogramme HSV) comparés aux photos de référence et aux vues déjà
+  validées → *suggestion* seulement ; comptée après validation (une par une ou « Valider les N suggestions »).
+- **Audit** : registre à la date du vol − observés validés → alertes « non observé — à vérifier » (niveau *serious* si
+  manqué sur plusieurs missions consécutives) ; détections > registre → alerte d'incohérence.
 
 ## 7. Chaîne vidéo (comptage de toutes les vaches)
 ```mermaid
@@ -147,3 +158,65 @@ flowchart LR
 ```
 Outils open source : Ultralytics YOLO11 / BoT-SORT, SAHI, MegaDescriptor (WildlifeDatasets, via timm),
 jeux LibreYOLO/aerial-cows (Roboflow-100), Arvin26/cattle-detection, OpenCows2020. Voir `ml/README.md`.
+
+## 8. Architecture modulaire du backend
+Chaque application Django a une responsabilité unique ; la logique métier vit dans des fonctions pures ou des services,
+les vues ne font qu'orchestrer.
+```mermaid
+flowchart TB
+  subgraph HTTP [Couche API - DRF]
+    ACC[accounts : inscription, jeton, Halisi]
+    FAR[farms : exploitations, registre, CSV]
+    MIS[missions : missions, médias, observations, alertes]
+    ANA[analytics : tableau de bord, carte]
+    REP[reports : rapport, certificat, vérification publique]
+  end
+  subgraph Services
+    AUD[missions.services.audit]
+    ANL[missions.services.analysis]
+    TEL[missions.services.telemetry]
+    CSV[farms.services.registry_csv]
+    CAL[analytics.calculators - fonctions pures]
+    CER[reports.certificate - SHA-256 + QR]
+  end
+  subgraph Vision [vision - IA, sans Django]
+    DET[detection : YOLO + SAHI]
+    TRK[tracking : BoT-SORT + recollage]
+    REI[reid : MegaDescriptor]
+    GEO[geo : métadonnées DJI + projection]
+  end
+  COM[common : permissions par propriétaire, utilitaires de test]
+  MIS --> ANL & AUD & TEL
+  ANL --> DET & TRK & REI & GEO
+  AUD --> CAL
+  ANA --> CAL & AUD
+  REP --> AUD & CER
+  FAR --> CSV & CAL
+  HTTP --> COM
+```
+
+## 9. Calculs métier (`analytics/calculators.py`)
+| Indicateur | Règle |
+|---|---|
+| Âge, catégorie | date de naissance (ou âge déclaré) → veau < 1 an, génisse/taurillon < 3 ans, vache/taureau |
+| UBT (unité bétail tropical) | veau 0,3 · génisse/taurillon 0,7 · vache 1,0 · taureau 1,2 |
+| Valeur du troupeau | Σ effectif par catégorie × prix de l'exploitation (défauts en USD modifiables) |
+| Charge du pâturage | UBT ÷ (superficie × capacité UBT/ha) → *adaptée* ≤ 85 %, *proche* ≤ 100 %, *surpâturage* au-delà |
+| Mouvements 12 mois | entrées, sorties par motif (vendu, mort, perdu), croît net %, mortalité %, pertes % |
+| Indice de confiance d'un audit | 40 % concordance du comptage + 40 % identification + 20 % qualité de localisation → note A ≥ 85, B ≥ 70, C ≥ 50, D |
+| Animal à vérifier | non observé au dernier vol ; *prioritaire* s'il manque sur ≥ 2 vols consécutifs (jamais « perdu » ou « volé ») |
+
+## 10. Certificat d'audit vérifiable
+```mermaid
+sequenceDiagram
+  actor E as Éleveur
+  actor T as Tiers (banque, assureur)
+  participant A as API
+  E->>A: POST /missions/{id}/certify (mission terminée)
+  A->>A: instantané JSON canonique (exploitation, comptage, indice, non observés)
+  A->>A: empreinte SHA-256, stockée avec l'instantané
+  A-->>E: rapport imprimable + QR code → /verify/{empreinte}
+  T->>A: GET /public/certificates/{empreinte} (sans compte)
+  A->>A: recalcule l'empreinte de l'instantané + compare avec l'état actuel
+  A-->>T: authentique / altéré, données inchangées / modifiées
+```
