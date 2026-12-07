@@ -130,3 +130,20 @@ Notes : Halisi n'est utilisé que pour ce que sa documentation supporte (ex. vé
 - **Identification** : signature couleur (histogramme HSV) comparée aux photos de référence → *suggestion* seulement ;
   l'identification n'est comptée qu'après validation manuelle (`/observations/{id}/assign/`).
 - **Audit** : registre − observés validés → alertes « non observé — à vérifier » ; détections > registre → alerte d'incohérence.
+
+## 7. Chaîne vidéo (comptage de toutes les vaches)
+```mermaid
+flowchart LR
+  V[Vidéo DJI] --> F[Image 1 sur N, ≈10 i/s]
+  F --> D[YOLO11 affiné sur bovins vus de drone + tuiles SAHI]
+  F --> G[Mouvement caméra GMC]
+  D --> T[BoT-SORT : pistes]
+  G --> T
+  T --> H[Filtre : piste ≥ 3 images]
+  H --> M[Recollage des pistes : disjointes dans le temps, proches dans la mosaïque, même apparence MegaDescriptor]
+  M --> A[Animaux uniques + meilleures vues]
+  A --> R[Ré-id : affectation hongroise animaux ↔ registre, seuil calibré]
+  R --> O[Observations + suggestions à valider]
+```
+Outils open source : Ultralytics YOLO11 / BoT-SORT, SAHI, MegaDescriptor (WildlifeDatasets, via timm),
+jeux LibreYOLO/aerial-cows (Roboflow-100), Arvin26/cattle-detection, OpenCows2020. Voir `ml/README.md`.

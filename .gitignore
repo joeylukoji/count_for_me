@@ -6,3 +6,6 @@ backend/media/
 *.pt
 e2e/*.png
 ml/results.jsonl
+data/
+runs/
+backend/models/

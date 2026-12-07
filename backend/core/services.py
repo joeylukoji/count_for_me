@@ -6,21 +6,24 @@ from pathlib import Path
 from django.conf import settings
 from django.core.files.base import ContentFile
 
-from . import ai
-from .models import Alert, Observation
+from . import ai, reid, video
+from .models import Alert, Cow, Observation
 
 DEDUP_RADIUS_M = 3.0
-MATCH_THRESHOLD = 0.8
 
 
-def references(farm):
+def gallery(farm):
+    """Vues de référence par bovin : photo du registre + recadrages déjà validés par l'éleveur."""
     import cv2
-    refs = []
-    for c in farm.cows.exclude(photo=""):
-        img = cv2.imread(c.photo.path)
-        if img is not None:
-            refs.append((c.id, ai.signature(img)))
-    return refs
+    out = []
+    for c in farm.cows.all():
+        imgs = [cv2.imread(c.photo.path)] if c.photo else []
+        for o in c.observations.exclude(crop="").order_by("-id")[:5]:
+            imgs.append(cv2.imread(o.crop.path))
+        feats = reid.embed([i for i in imgs if i is not None])
+        if len(feats):
+            out.append((c.id, feats))
+    return out
 
 
 def apply_telemetry(mission, text):
@@ -39,48 +42,63 @@ def apply_telemetry(mission, text):
     return n
 
 
+def _detections(m):
+    """Détections d'un média : [{bbox, conf, track, views}], taille image."""
+    import cv2
+    rel = f"annotated/{m.id}.jpg"
+    out = Path(settings.MEDIA_ROOT) / rel
+    if m.kind == "video":
+        animals, size, _ = video.track_video(m.file.path, out_path=out)
+        dets = [{"bbox": a["bbox"], "conf": a["conf"], "track": a["track"], "views": a["views"]} for a in animals]
+    else:
+        dets, size = ai.detect_image(m.file.path, out)
+        img = cv2.imread(m.file.path)
+        for d in dets:
+            x1, y1, x2, y2 = map(int, d["bbox"])
+            d["views"] = [img[max(y1, 0):y2, max(x1, 0):x2]]
+    if out.exists():
+        m.annotated = rel
+    return dets, size
+
+
 def analyze_mission(mission):
     import cv2
     mission.status = "en_cours"; mission.save()
     try:
-        refs = references(mission.farm)
         Observation.objects.filter(media__mission=mission).delete()
-        kept = []  # observations uniques (pour dédoublonnage inter-médias)
+        kept, pending = [], []  # observations uniques (dédoublonnage inter-médias), + leurs vues pour la ré-id
         for m in mission.media.all():
             if m.kind == "image":
-                meta = ai.read_metadata(m.file.path)
-                for k, v in meta.items():
+                for k, v in ai.read_metadata(m.file.path).items():
                     if getattr(m, k) is None and v is not None:
                         setattr(m, k, v)
-            rel = f"annotated/{m.id}.jpg"
-            if m.kind == "video":
-                dets, size = ai.detect_video(m.file.path, out_path=Path(settings.MEDIA_ROOT) / rel)
-            else:
-                dets, size = ai.detect_image(m.file.path, Path(settings.MEDIA_ROOT) / rel)
-            if (Path(settings.MEDIA_ROOT) / rel).exists():
-                m.annotated = rel
+            dets, size = _detections(m)
             m.save()
-            frame = None if m.kind == "video" else cv2.imread(m.file.path)
             for d in dets:
-                img = d.get("frame", frame)
-                x1, y1, x2, y2 = map(int, d["bbox"])
-                crop = img[max(y1, 0):y2, max(x1, 0):x2] if img is not None else None
                 lat, lon, lc = ai.project(m.lat, m.lon, m.altitude, d["bbox"], size, m.yaw, m.pitch)
                 o = Observation(media=m, bbox=d["bbox"], confidence=d["conf"], track_id=d["track"],
                                 lat=lat, lon=lon, loc_confidence=lc)
-                if crop is not None and crop.size:
-                    cid, score = ai.match(ai.signature(crop), refs, MATCH_THRESHOLD)
-                    o.suggested_cow_id, o.match_score = cid, score
-                    o.crop.save(f"{m.id}_{x1}_{y1}.jpg", ContentFile(cv2.imencode(".jpg", crop)[1].tobytes()), save=False)
+                views = [v for v in d["views"] if v is not None and v.size]
+                if views:
+                    o.crop.save(f"{m.id}_{int(d['bbox'][0])}_{int(d['bbox'][1])}.jpg",
+                                ContentFile(cv2.imencode(".jpg", views[0])[1].tobytes()), save=False)
                 if lc == "estimee" and lat is not None:
                     o.duplicate = any(k.media_id != m.id and ai.distance_m(lat, lon, k.lat, k.lon) < DEDUP_RADIUS_M for k in kept)
                 o.save()
                 if not o.duplicate:
                     kept.append(o)
-                if o.suggested_cow_id:
-                    o.suggested_cow.id_status = "suggere" if o.suggested_cow.id_status != "identifie" else "identifie"
-                    o.suggested_cow.save()
-        mission.detected_count = sum(1 for o in kept)
+                    if views:
+                        pending.append((o, views))
+        # Ré-identification : affectation un-à-un animaux observés ↔ registre (suggestions à valider)
+        refs = gallery(mission.farm)
+        if refs and pending:
+            protos = [reid.prototype(reid.embed(v)) for _, v in pending]
+            for (o, _), (cid, score) in zip(pending, reid.assign(protos, refs)):
+                o.suggested_cow_id, o.match_score = cid, score
+                o.save()
+                if cid:
+                    Cow.objects.filter(id=cid).exclude(id_status="identifie").update(id_status="suggere")
+        mission.detected_count = len(kept)
         audit(mission)
         mission.status = "terminee"
     except Exception as e:

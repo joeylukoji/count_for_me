@@ -3,7 +3,10 @@
 Architecture UML : [docs/architecture.md](docs/architecture.md)
 
 - `backend/` Django + DRF (exploitations, bovins, missions, médias, observations, alertes, audit, rapport, module Halisi isolé)
-- `backend/core/ai.py` YOLOv8 (classe COCO « cow ») + ByteTrack pour les vidéos + projection au sol
+- `backend/core/ai.py` détection YOLO (+ tuiles SAHI), projection au sol, métadonnées DJI
+- `backend/core/video.py` comptage vidéo : BoT-SORT + compensation du mouvement du drone + recollage des pistes
+- `backend/core/reid.py` ré-identification individuelle MegaDescriptor (repli couleur)
+- `ml/` téléchargement des données open source, entraînement et évaluation — **voir [ml/README.md](ml/README.md)**
 - `frontend/` React + TS + Leaflet (Tableau de bord, Missions, Carte, Registre)
 - `android/` squelette DJI MSDK V5
 
@@ -17,7 +20,7 @@ Ou : `docker compose up` pour l'API + PostGIS.
 
 ## Tests
 ```bash
-cd backend && python manage.py test core        # 21 tests (API, audit, projection, métadonnées DJI, ré-id, YOLO réel si yolov8n.pt présent)
+cd backend && python manage.py test core        # 29 tests (API, audit, projection, métadonnées DJI, ré-id, suivi vidéo, YOLO réel si yolov8n.pt présent)
 ```
 ```bash
 # E2E navigateur (API sur :8000 avec CFM_CLASSES=17 pour l'image de test, front sur :5173)

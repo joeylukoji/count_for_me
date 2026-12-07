@@ -4,3 +4,8 @@ django-cors-headers
 pillow
 opencv-python-headless
 ultralytics
+sahi
+timm
+scipy
+lap
+huggingface_hub

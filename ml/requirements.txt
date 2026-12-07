@@ -1,0 +1,3 @@
+# Outils d'entraînement / évaluation (en plus de backend/requirements.txt)
+huggingface_hub
+wildlife-datasets   # OpenCows2020 (optionnel)
