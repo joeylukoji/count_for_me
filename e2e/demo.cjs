@@ -64,6 +64,8 @@ const URL = process.env.WEB_URL || "http://localhost:5173";
   assert(detected >= 4, "détections attendues ≥ 4, obtenu : " + detected);
   assert(await page.isVisible("li:has-text('B-001')"), "B-001 non observé → à vérifier");
   step(`analyse IA : ${detected} animaux détectés`);
+  await page.waitForSelector("img.leaflet-image-layer");
+  step("photo numérisée sur la carte du vol (orthophoto + emprise)");
 
   // 5. Validation d'une identité → audit recalculé
   await page.locator("select[aria-label=Bovin]").first().selectOption({ label: "B-001" });
@@ -94,7 +96,8 @@ const URL = process.env.WEB_URL || "http://localhost:5173";
   await page.waitForFunction(n => document.querySelectorAll("#alerts li").length === n - 1, open);
   step(`tableau de bord : alerte traitée (${open} → ${open - 1})`);
   await nav("/carte");
-  await page.waitForSelector(".leaflet-container");
+  await page.waitForSelector(".leaflet-container img.leaflet-image-layer");
+  assert(/Recensement décembre/.test(await page.textContent("#ortho")), "orthophoto proposée en fond de carte");
   const marks = await page.locator("path.leaflet-interactive").count();
   assert(marks >= detected, "tracés sur la carte : " + marks);
   step(`carte : ${marks} tracés`);

@@ -1,20 +1,21 @@
 """Données de démonstration réalistes (exploitation près de Lubumbashi) : python manage.py seed_demo"""
-import io
+import math
 import random
 from datetime import date, timedelta
 
+import cv2
 import numpy as np
 from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
-from PIL import Image, ImageDraw
 
 from farms.models import Cow, Farm
 from missions.models import Alert, Media, Mission, Observation
-from missions.services import audit
+from missions.services import audit, orthophoto
 from reports import certificate
+from ._pasture import ALTITUDE, COATS, PHOTO, Pasture
 
 CENTER = (-11.5920, 27.3850)  # périphérie ouest de Lubumbashi
 MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
@@ -22,40 +23,6 @@ MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "ao�
 NAMES = ["Malkia", "Nyota", "Simba", "Zawadi", "Baraka", "Imani", "Jasiri", "Neema", "Tumaini", "Upendo",
          "Furaha", "Amani", "Kito", "Pendo", "Rehema", "Shujaa"]
 BREEDS = ["Ankole", "Boran", "Ankole × Boran", "Ndama", "Brahman croisé"]
-
-
-COATS = [(120, 72, 40), (40, 32, 28), (225, 220, 210), (150, 95, 60)]
-
-
-def _jpeg(img):
-    b = io.BytesIO()
-    img.save(b, "JPEG", quality=85)
-    return b.getvalue()
-
-
-def _crop(rng, coat):
-    """Vignette d'un animal détecté (vue du dessus), comme celles produites par l'analyse."""
-    img = Image.new("RGB", (96, 96), (92 + int(rng.integers(-8, 8)), 128, 60))
-    d = ImageDraw.Draw(img)
-    d.ellipse([14, 30, 82, 66], fill=coat)
-    d.ellipse([74, 40, 92, 56], fill=coat)
-    if coat != COATS[2]:
-        x = 22 + int(rng.integers(0, 36))
-        d.ellipse([x, 36, x + 18, 52], fill=COATS[2])
-    return _jpeg(img)
-
-
-def _photo(rng, n_cows):
-    """Vue aérienne schématique (herbe + bovins) servant d'image de mission."""
-    img = Image.new("RGB", (960, 540), (92, 128, 60))
-    d = ImageDraw.Draw(img)
-    for _ in range(400):
-        x, y = rng.integers(0, 960), rng.integers(0, 540)
-        d.ellipse([x, y, x + 6, y + 4], fill=(84 + int(rng.integers(0, 30)), 118, 52))
-    for _ in range(n_cows):
-        x, y = rng.integers(20, 920), rng.integers(20, 500)
-        d.ellipse([x, y, x + 34, y + 18], fill=COATS[int(rng.integers(0, 4))])
-    return _jpeg(img)
 
 
 class Command(BaseCommand):
@@ -94,6 +61,8 @@ class Command(BaseCommand):
         for cow, (status, days) in zip(cows[-4:], [("vendu", 200), ("vendu", 90), ("mort", 60), ("perdu", 150)]):
             Cow.objects.filter(id=cow.id).update(status=status, exit_date=today - timedelta(days=days))
         active = farm.cows.filter(status="actif")
+        pasture = Pasture(rng, lat0, lon0)
+        centre = lambda f: (f[0] + PHOTO[0] * f[2] / 2, f[1] + PHOTO[1] * f[2] / 2)  # centre d'une photo (terrain)
 
         # 4 missions mensuelles : les mêmes 2 animaux manqués deux fois de suite → « prioritaire »
         plan = [(120, {"KAS-012"}, 1), (90, {"KAS-031"}, 2), (60, {"KAS-007", "KAS-019"}, 1),
@@ -102,21 +71,31 @@ class Command(BaseCommand):
             day = today - timedelta(days=days)
             mission = Mission.objects.create(farm=farm, name=f"Recensement {MONTHS[day.month - 1]} {day.year}",
                                              type="recensement", date=day, status="terminee")
-            center = (lat0 + rng.uniform(-0.6, 0.6) * dl, lon0 + rng.uniform(-0.6, 0.6) * dl)  # zone de pâturage
-            media = Media(mission=mission, kind="image", lat=center[0], lon=center[1], altitude=60, yaw=0, pitch=-90)
-            photo = _photo(rng, active.count())
-            media.file.save(f"demo_{k}.jpg", ContentFile(photo), save=False)
-            media.annotated.save(f"demo_{k}_a.jpg", ContentFile(photo), save=False)
-            media.save()
             seen = [c for c in mission.expected_cows().order_by("tag") if c.tag not in missed] + [None] * unknown
+            positions = pasture.herd(len(seen))
+            scene = pasture.scene(positions, [COATS[(c.id if c else n) % 4] for n, c in enumerate(seen)])
+            shots = []
+            for n, (photo, lat, lon, frame) in enumerate(pasture.flight(scene)):
+                media = Media(mission=mission, kind="image", lat=lat, lon=lon, altitude=ALTITUDE, yaw=0, pitch=-90)
+                media.file.save(f"demo_{k}_{n}.jpg", ContentFile(photo), save=False)
+                media.annotated.save(f"demo_{k}_{n}_a.jpg", ContentFile(photo), save=False)
+                media.save()
+                shots.append((media, cv2.imdecode(np.frombuffer(photo, np.uint8), cv2.IMREAD_COLOR), frame))
             observations = []
-            for n, c in enumerate(seen):
-                o = Observation(media=media, cow=c, bbox=[0, 0, 30, 18], confidence=round(float(rng.uniform(0.6, 0.97)), 2),
-                                lat=center[0] + rng.normal(0, 0.0012), lon=center[1] + rng.normal(0, 0.0012),
-                                loc_confidence="estimee" if rng.random() > 0.1 else "approximative")
-                o.crop.save(f"demo_{k}_{n}.jpg", ContentFile(_crop(rng, COATS[(c.id if c else n) % 4])), save=False)
+            for n, (c, (x, y)) in enumerate(zip(seen, positions)):
+                # photo où l'animal est le plus central ; boîte et vignette prises dans cette photo
+                media, img, (x0, y0, scale) = min(shots, key=lambda s: math.dist((x, y), centre(s[2])))
+                u, v = (x - x0) / scale, (y - y0) / scale
+                lat, lon = pasture.to_latlon(x + rng.normal(0, 10), y + rng.normal(0, 10))  # ≈ 1 m d'erreur
+                o = Observation(media=media, cow=c, bbox=[u - 13, v - 13, u + 13, v + 13],
+                                confidence=round(float(rng.uniform(0.6, 0.97)), 2), lat=lat, lon=lon,
+                                loc_confidence="estimee")
+                crop = img[max(int(v) - 24, 0):int(v) + 24, max(int(u) - 24, 0):int(u) + 24]
+                crop = cv2.resize(crop, (96, 96), interpolation=cv2.INTER_CUBIC)
+                o.crop.save(f"demo_{k}_{n}.jpg", ContentFile(cv2.imencode(".jpg", crop)[1].tobytes()), save=False)
                 observations.append(o)
             Observation.objects.bulk_create(observations)
+            orthophoto.build(mission, refine=False)  # géométrie de prise de vue exacte : pas de recalage
             mission.detected_count = len(seen)
             mission.save()
             audit.run(mission)

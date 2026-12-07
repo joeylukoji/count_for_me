@@ -5,7 +5,7 @@ from rest_framework.response import Response
 from common.views import OwnedQuerysetMixin, OwnedReadOnlyViewSet, OwnedViewSet
 from farms.models import Cow
 from .serializers import AlertSerializer, MediaSerializer, MissionSerializer, ObservationSerializer
-from .services import analysis, telemetry
+from .services import analysis, orthophoto, telemetry
 
 
 class MissionViewSet(OwnedViewSet):
@@ -19,6 +19,8 @@ class MissionViewSet(OwnedViewSet):
         if not mission.media.exists():
             return Response({"detail": "Aucun média à analyser"}, status=400)
         analysis.analyze(mission)
+        if mission.status == "terminee":
+            orthophoto.build(mission)
         return Response(MissionSerializer(mission).data)
 
     @action(detail=True, methods=["post"], url_path="accept-suggestions")

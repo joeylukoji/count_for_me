@@ -1,5 +1,6 @@
 export type Category = "veau" | "genisse" | "taurillon" | "vache" | "taureau" | "adulte" | "inconnu";
 export type Level = "warning" | "serious" | "critical";
+export type LatLng = [number, number];
 
 export interface Farm {
   id: number; name: string; owner: string; lat: number | null; lon: number | null; area_ha: number | null;
@@ -12,9 +13,13 @@ export interface Cow {
 }
 export interface Mission {
   id: number; farm: number; name: string; type: string; status: "creee" | "en_cours" | "terminee" | "erreur";
-  date: string; detected_count: number; certificate_hash: string;
+  date: string; detected_count: number; certificate_hash: string; orthophoto: string | null; orthophoto_bounds: [LatLng, LatLng] | null;
 }
-export interface Media { id: number; file: string; kind: "image" | "video"; annotated: string | null; lat: number | null }
+export interface Media {
+  id: number; file: string; kind: "image" | "video"; annotated: string | null; lat: number | null; lon: number | null; footprint: LatLng[] | null;
+}
+export interface Orthophoto { mission: number; name: string; date: string; url: string; bounds: [LatLng, LatLng] }
+export interface Coverage { mission: number; lat: number; lon: number; footprint: LatLng[] | null }
 export interface Metrics {
   expected: number; detected: number; identified: number; gap: number; gap_pct: number | null;
   count_agreement_pct: number; identification_pct: number; localisation_pct: number; confidence_index: number; grade: string;
@@ -41,9 +46,9 @@ export interface Dashboard {
   at_risk: { cow: number; tag: string; name: string; missed: number; level: "a_verifier" | "prioritaire"; last_seen: string | null }[];
 }
 export interface MapData {
-  cows: { cow: number; tag: string; lat: number; lon: number; date: string; loc: string; mission: string; history: [number, number][] }[];
+  cows: { cow: number; tag: string; lat: number; lon: number; date: string; loc: string; mission: string; history: LatLng[] }[];
   unidentified: { id: number; lat: number; lon: number; loc_confidence: string }[];
-  coverage: [number, number][]; boundary: [number, number][] | null; center: [number, number] | null;
+  coverage: Coverage[]; orthophotos: Orthophoto[]; boundary: LatLng[] | null; center: LatLng | null;
 }
 export interface Alert { id: number; mission: number; mission_name: string; cow_tag: string | null; kind: string; level: Level; message: string; resolved: boolean }
 export interface Verification { valid: boolean; unchanged: boolean; issued_at: string; hash: string; data: Record<string, any> }

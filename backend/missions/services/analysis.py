@@ -85,6 +85,9 @@ def analyze(mission):
         kept, pending = [], []
         for media in mission.media.all():
             _fill_metadata(media)
+            if not mission.counts_animals:  # cartographie seule : métadonnées de vol, pas de détection
+                media.save()
+                continue
             dets, size = _detections(media)
             media.save()
             for det in dets:

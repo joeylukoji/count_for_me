@@ -11,7 +11,7 @@ class MissionSerializer(serializers.ModelSerializer):
     class Meta:
         model = Mission
         exclude = ("certificate",)
-        read_only_fields = ("status", "detected_count", "certificate_hash")
+        read_only_fields = ("status", "detected_count", "certificate_hash", "orthophoto", "orthophoto_bounds")
 
     validate_farm = owned_by_request_user("user")
 
@@ -20,7 +20,7 @@ class MediaSerializer(serializers.ModelSerializer):
     class Meta:
         model = Media
         fields = "__all__"
-        read_only_fields = ("annotated", "kind")
+        read_only_fields = ("annotated", "kind", "footprint")
 
     validate_mission = owned_by_request_user("farm__user")
 

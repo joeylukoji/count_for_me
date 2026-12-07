@@ -4,27 +4,39 @@ import re
 from pathlib import Path
 
 
+def ground_offset(u, v, size, alt, yaw=None, pitch=None, hfov_deg=82.1):
+    """Point au sol vu par le pixel (u, v) : intersection exacte du rayon de la caméra (sténopé) avec un sol plat
+    situé `alt` mètres sous le drone. Renvoie (nord, est) en mètres depuis l'aplomb du drone, ou None si le rayon
+    ne coupe pas le sol nettement (au-dessus de l'horizon ou rasant à moins de 5°)."""
+    w, h = size
+    f = (w / 2) / math.tan(math.radians(hfov_deg / 2))  # focale en pixels
+    x, y = (u - w / 2) / f, (v - h / 2) / f  # rayon caméra (x à droite, y vers le bas, z = axe optique)
+    p = math.radians(-90.0 if pitch is None else pitch)
+    # axe optique = cos p · avant + sin p · haut ; « bas de l'image » = sin p · avant − cos p · haut
+    up = math.sin(p) - y * math.cos(p)
+    if -up / math.sqrt(1 + x * x + y * y) <= math.sin(math.radians(5)):
+        return None
+    t = alt / -up
+    forward, right = t * (math.cos(p) + y * math.sin(p)), t * x
+    th = math.radians(yaw or 0.0)
+    return forward * math.cos(th) - right * math.sin(th), forward * math.sin(th) + right * math.cos(th)
+
+
+def offset_latlon(lat, lon, north, east):
+    return lat + north / 111320, lon + east / (111320 * math.cos(math.radians(lat)))
+
+
 def project(lat, lon, alt, bbox, size, yaw=None, pitch=None, hfov_deg=82.1):
-    """Projection image→sol (modèle sténopé, sol plat). Renvoie (lat, lon, confiance)."""
+    """Projection image→sol du centre d'une boîte (modèle sténopé, sol plat). Renvoie (lat, lon, confiance)."""
     if lat is None or lon is None:
         return None, None, "inconnue"
     if not alt or alt <= 0:
         return lat, lon, "approximative"
-    w, h = size
-    f = (w / 2) / math.tan(math.radians(hfov_deg / 2))  # focale en pixels
-    cx, cy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
-    pitch = -90.0 if pitch is None else pitch
-    # angle sous l'horizon du rayon passant par le pixel
-    depression = -pitch + math.degrees(math.atan2(cy - h / 2, f))
-    if depression <= 5:  # rayon quasi horizontal : pas de projection fiable
+    g = ground_offset((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2, size, alt, yaw, pitch, hfov_deg)
+    if g is None:
         return lat, lon, "approximative"
-    ground = alt / math.tan(math.radians(depression))  # distance horizontale vers l'avant
-    side = (cx - w / 2) / f * math.hypot(alt, ground)  # décalage latéral
-    th = math.radians(yaw or 0.0)
-    north = ground * math.cos(th) - side * math.sin(th)
-    east = ground * math.sin(th) + side * math.cos(th)
-    conf = "estimee" if yaw is not None or abs(pitch + 90) < 1 else "approximative"
-    return lat + north / 111320, lon + east / (111320 * math.cos(math.radians(lat))), conf
+    conf = "estimee" if yaw is not None or abs((-90 if pitch is None else pitch) + 90) < 1 else "approximative"
+    return (*offset_latlon(lat, lon, *g), conf)
 
 
 def distance_m(a_lat, a_lon, b_lat, b_lon):

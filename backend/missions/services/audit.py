@@ -17,7 +17,7 @@ def metrics(mission):
 
 def missed_streaks(farm, until=None):
     """{cow_id: nombre de missions terminées consécutives (les plus récentes) sans observation validée}."""
-    missions = Mission.objects.filter(farm=farm, status="terminee").order_by("-date", "-id")
+    missions = Mission.objects.filter(farm=farm).censuses().order_by("-date", "-id")
     if until:
         missions = missions.filter(date__lte=until.date).exclude(date=until.date, id__gt=until.id)
     seen = {m.id: set(unique_observations(m).exclude(cow=None).values_list("cow_id", flat=True)) for m in missions}
@@ -28,6 +28,8 @@ def missed_streaks(farm, until=None):
 def run(mission):
     """Recalcule les alertes de la mission (les erreurs d'analyse sont conservées)."""
     mission.alerts.exclude(kind="verification").delete()
+    if not mission.counts_animals:
+        return
     obs = unique_observations(mission)
     seen = set(obs.exclude(cow=None).values_list("cow_id", flat=True))
     suggested = set(obs.filter(cow=None).exclude(suggested_cow=None).values_list("suggested_cow_id", flat=True))

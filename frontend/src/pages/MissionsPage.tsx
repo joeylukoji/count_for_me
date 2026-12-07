@@ -30,6 +30,7 @@ export function MissionsPage() {
             <Select label="Type d'inspection" name="type" defaultValue="recensement">
               <option value="recensement">Recensement</option><option value="audit">Audit (banque / assurance)</option>
               <option value="recherche">Recherche d'animaux</option>
+              <option value="cartographie">Cartographie de parcelle (sans comptage)</option>
             </Select>
             <Field label="Date du vol" name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} />
             <Button className="w-full">Créer et importer les médias</Button>
@@ -43,7 +44,7 @@ export function MissionsPage() {
                 <tr key={m.id} onClick={() => nav(`/missions/${m.id}`)} className="cursor-pointer border-t border-stone-100 hover:bg-stone-50 dark:border-stone-800 dark:hover:bg-stone-800">
                   <td className="py-2">{day(m.date)}</td><td className="font-medium">{m.name}</td>
                   <td><StatusBadge tone={TONE[m.status]} label={MISSION_STATUS[m.status]} /></td>
-                  <td className="text-right tabular-nums">{m.detected_count}</td>
+                  <td className="text-right tabular-nums">{m.type === "cartographie" ? "carte" : m.detected_count}</td>
                   <td className="text-right">{m.certificate_hash ? "✓" : "—"}</td>
                 </tr>
               ))}</tbody>

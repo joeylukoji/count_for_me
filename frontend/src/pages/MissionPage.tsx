@@ -4,6 +4,7 @@ import { openHtml } from "../api/client";
 import { cows as cowsApi, missions } from "../api/endpoints";
 import type { Report } from "../api/types";
 import { PageTitle } from "../components/layout/AppShell";
+import { FlightMap } from "../components/map/FlightMap";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { ErrorText, Select } from "../components/ui/Field";
@@ -14,14 +15,15 @@ import { useApi } from "../hooks/useApi";
 import { day } from "../lib/format";
 import { LOCALISATION } from "../lib/labels";
 
-const STEPS = ["Médias", "Analyse IA", "Validation", "Certificat"];
+const CENSUS_STEPS = ["Médias", "Analyse IA", "Validation", "Certificat"];
+const MAPPING_STEPS = ["Photos", "Cartographie"];
 
-function Steps({ current }: { current: number }) {
+function Steps({ steps, current }: { steps: string[]; current: number }) {
   return (
     <ol className="mb-6 flex flex-wrap gap-2">
-      {STEPS.map((s, i) => (
+      {steps.map((s, i) => (
         <li key={s} className={`flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium ${i < current ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : i === current ? "bg-emerald-700 text-white" : "bg-stone-200 text-stone-500 dark:bg-stone-800"}`}>
-          {i < current ? "✓" : i + 1}. {s}
+          {i < current ? "✓" : `${i + 1}.`} {s}
         </li>
       ))}
     </ol>
@@ -65,6 +67,7 @@ export function MissionPage() {
   if (!mission || !report) return <p className="text-stone-500">Chargement…</p>;
 
   const done = mission.status === "terminee";
+  const mapping = mission.type === "cartographie";  // vol de cartographie seule : ni comptage ni audit
   const step = mission.certificate_hash ? 4 : done ? 2 : media.length ? 1 : 0;
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setError(undefined);
@@ -79,7 +82,7 @@ export function MissionPage() {
     <>
       <PageTitle title={mission.name} subtitle={`Vol du ${day(mission.date)} · ${mission.type}`}
                  action={<Link to="/missions" className="text-sm text-emerald-700 hover:underline dark:text-emerald-400">← Missions</Link>} />
-      <Steps current={step} />
+      <Steps steps={mapping ? MAPPING_STEPS : CENSUS_STEPS} current={step} />
       <ErrorText>{error}</ErrorText>
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -99,23 +102,30 @@ export function MissionPage() {
           </label>
           {info && <p className="mt-2 text-xs text-emerald-700">{info}</p>}
         </Card>
-        <Card title="2. Analyse par l'IA">
-          <p className="mb-4 text-sm text-stone-500">Détection, comptage sans doublon, géolocalisation et suggestion d'identité pour chaque animal.</p>
+        <Card title={mapping ? "2. Cartographie" : "2. Analyse par l'IA"}>
+          <p className="mb-4 text-sm text-stone-500">{mapping
+            ? "Redressement des photos verticales et assemblage en orthophoto géoréférencée."
+            : "Détection, comptage sans doublon, géolocalisation et suggestion d'identité pour chaque animal, puis cartographie du vol."}</p>
           <Button id="analyze" className="w-full" disabled={busy || !media.length} onClick={() => act(() => missions.analyze(id))}>
-            {busy ? "Analyse en cours…" : done ? "Relancer l'analyse" : `Analyser ${media.length} média(s)`}
+            {busy ? "Traitement en cours…" : done ? "Relancer" : `${mapping ? "Cartographier" : "Analyser"} ${media.length} média(s)`}
           </Button>
           {mission.status === "erreur" && <div className="mt-3"><StatusBadge tone="critical" label="Erreur d'analyse" /></div>}
         </Card>
       </div>
 
       {done && <>
-        <div id="summary" className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {!mapping && <div id="summary" className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
           <StatTile label="Attendus (registre)" value={m.expected} />
           <StatTile label="Détectés" value={m.detected} hint={m.gap ? `${m.gap > 0 ? "+" : ""}${m.gap} vs registre` : "conforme au registre"} />
           <StatTile label="Identifiés" value={m.identified} hint={`${m.identification_pct} % du registre`} />
           <StatTile label="Indice de confiance" value={`${m.confidence_index}/100`} hint={`note ${m.grade}`} />
-        </div>
-        <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        </div>}
+        <Card title="Carte du vol" className="mt-6"
+              action={<Link to={`/carte?mission=${id}`} className="text-xs text-emerald-700 hover:underline dark:text-emerald-400">Carte du cheptel →</Link>}>
+          <FlightMap mission={mission} media={media} observations={report.observations} />
+          {mission.orthophoto && <p className="mt-2 text-xs text-stone-500">Photos du drone redressées et assemblées en orthophoto (précision : celle du GPS du drone, quelques mètres).</p>}
+        </Card>
+        {!mapping && <div className="mt-6 grid gap-6 lg:grid-cols-3">
           <div className="lg:col-span-2"><Validation report={report} onChange={reloadReport} /></div>
           <div className="space-y-6">
             <Card title="Non observés pendant ce vol">
@@ -135,7 +145,7 @@ export function MissionPage() {
               </div>
             </Card>
           </div>
-        </div>
+        </div>}
       </>}
     </>
   );

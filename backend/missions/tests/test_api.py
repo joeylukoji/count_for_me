@@ -1,3 +1,4 @@
+import math
 from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -64,7 +65,25 @@ class MissionFlowTests(FarmAPITestCase):
         mp = self.client.get(f"/api/farms/{self.f}/map/").data
         self.assertEqual({c["tag"] for c in mp["cows"]}, {"B-001", "B-002"})
         self.assertEqual((len(mp["coverage"]), len(mp["boundary"])), (1, 3))
+        # Cartographie : photo verticale à 40 m → emprise de 2·40·tan(41,05°) ≈ 70 m de large, orthophoto WebP
+        fp = mp["coverage"][0]["footprint"]
+        self.assertAlmostEqual((fp[1][1] - fp[0][1]) * 111320 * math.cos(math.radians(-11.66)), 69.6, delta=0.5)
+        (ortho,) = mp["orthophotos"]
+        (s, w), (n, e) = ortho["bounds"]
+        self.assertTrue(s < -11.66 < n and w < 27.48 < e)
+        self.assertTrue(ortho["url"].endswith(".webp"))
         self.assertEqual(len(self.client.get(f"/api/observations/?cow={brown['id']}").data), 1)
+
+    def test_mapping_flight_builds_map_without_audit(self, detect):
+        self.cow("B-001", (140, 70, 30))
+        m = self.mission(type="cartographie")
+        self.upload(m["id"], herd_image(gps=(-11.66, 27.48), xmp=XMP, name="a.jpg"))
+        r = self.analyze(m["id"])
+        detect.assert_not_called()  # pas de comptage : la carte seulement
+        self.assertEqual((r["status"], r["observations"], r["alerts"]), ("terminee", [], []))
+        self.assertTrue(self.client.get(f"/api/missions/{m['id']}/").data["orthophoto"].endswith(".webp"))
+        d = self.client.get(f"/api/farms/{self.f}/dashboard/").data
+        self.assertEqual((d["trend"], d["last_audit"], d["at_risk"]), ([], None, []))
 
     def test_accept_all_suggestions(self, _):
         self.cow("B-001", (140, 70, 30))

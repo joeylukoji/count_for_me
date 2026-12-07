@@ -32,7 +32,7 @@ def herd(farm, today=None):
 
 def trend(farm):
     return [{"mission": m.id, "name": m.name, "date": m.date.isoformat(), **audit.metrics(m)}
-            for m in farm.missions.filter(status="terminee").order_by("date", "id")]
+            for m in farm.missions.censuses().order_by("date", "id")]
 
 
 def at_risk(farm):
@@ -56,7 +56,7 @@ def dashboard(farm):
 
 def map_data(farm):
     """Dernière position observée de chaque bovin identifié, détections non identifiées de la dernière mission,
-    zones survolées et limites de l'exploitation."""
+    emprises des photos, orthophotos des vols et limites de l'exploitation."""
     cows = []
     for c in farm.cows.annotate(last=Max("observations__id")).exclude(last=None):
         o = Observation.objects.select_related("media__mission").get(id=c.last)
@@ -64,9 +64,12 @@ def map_data(farm):
                      "loc": o.loc_confidence, "mission": o.media.mission.name,
                      "history": list(c.observations.exclude(lat=None).order_by("media__mission__date", "id")
                                      .values_list("lat", "lon"))})
-    last = farm.missions.filter(status="terminee").order_by("-date", "-id").first()
+    last = farm.missions.censuses().order_by("-date", "-id").first()
     unknown = list(audit.unique_observations(last).filter(cow=None).exclude(lat=None)
                    .values("id", "lat", "lon", "loc_confidence")) if last else []
-    coverage = list(Media.objects.filter(mission__farm=farm).exclude(lat=None).values_list("lat", "lon"))
+    coverage = list(Media.objects.filter(mission__farm=farm).exclude(lat=None).values("mission", "lat", "lon", "footprint"))
+    orthophotos = [{"mission": m.id, "name": m.name, "date": m.date, "url": m.orthophoto.url, "bounds": m.orthophoto_bounds}
+                   for m in farm.missions.exclude(orthophoto="").order_by("-date", "-id")]
     return {"cows": [c for c in cows if c["lat"] is not None], "unidentified": unknown, "coverage": coverage,
-            "boundary": farm.boundary, "center": [farm.lat, farm.lon] if farm.lat is not None else None}
+            "orthophotos": orthophotos, "boundary": farm.boundary,
+            "center": [farm.lat, farm.lon] if farm.lat is not None else None}

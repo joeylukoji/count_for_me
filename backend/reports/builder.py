@@ -17,7 +17,6 @@ def report(mission):
                           "suggested_tag": o.suggested_cow.tag if o.suggested_cow else None,
                           "match_score": o.match_score, "crop": o.crop.url if o.crop else None} for o in obs],
         "photos": [m.annotated.url for m in media if m.annotated][:6],
-        "coverage": [[m.lat, m.lon] for m in media if m.lat is not None],
         "alerts": [{"kind": a.kind, "level": a.level, "message": a.message} for a in mission.alerts.all()],
         "certificate": {"hash": mission.certificate_hash, "issued_at": mission.certificate["issued_at"]}
         if mission.certificate else None,

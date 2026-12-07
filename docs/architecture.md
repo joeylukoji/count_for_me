@@ -179,6 +179,9 @@ flowchart TB
     CAL[analytics.calculators - fonctions pures]
     CER[reports.certificate - SHA-256 + QR]
   end
+  subgraph Carto [cartography - sans Django]
+    ORT[orthomosaic : redressement, recalage SIFT, assemblage]
+  end
   subgraph Vision [vision - IA, sans Django]
     DET[detection : YOLO + SAHI]
     TRK[tracking : BoT-SORT + recollage]
@@ -186,7 +189,9 @@ flowchart TB
     GEO[geo : métadonnées DJI + projection]
   end
   COM[common : permissions par propriétaire, utilitaires de test]
-  MIS --> ANL & AUD & TEL
+  MIS --> ANL & AUD & TEL & OPH[missions.services.orthophoto]
+  OPH --> ORT
+  ORT --> GEO
   ANL --> DET & TRK & REI & GEO
   AUD --> CAL
   ANA --> CAL & AUD
@@ -220,3 +225,20 @@ sequenceDiagram
   A->>A: recalcule l'empreinte de l'instantané + compare avec l'état actuel
   A-->>T: authentique / altéré, données inchangées / modifiées
 ```
+
+## 11. Cartographie : photos du drone numérisées sur la carte
+```mermaid
+flowchart LR
+  P[Photos verticales + GPS + hauteur + nacelle] --> F[Emprise au sol de chaque photo : rayon caméra ∩ sol plat]
+  F --> W[Redressement nord en haut : homographie des 4 coins]
+  W --> S[Recalage entre photos voisines : points SIFT + RANSAC + moindres carrés, ancré au GPS]
+  S --> M[Assemblage : pixel le plus proche du centre de sa photo]
+  M --> O[Orthophoto WebP + bornes géographiques]
+  O --> L[Leaflet : fond de carte du vol, emprises, animaux détectés]
+```
+- Lancée automatiquement après l'analyse d'une mission (`missions/services/orthophoto.py`) ; un échec crée une
+  alerte de vérification mais n'invalide jamais l'audit.
+- Le recalage corrige la dérive du GPS grand public et les caps de nacelle faux (drone revenant en marche
+  arrière : constaté sur le jeu ouvert *Brighton Beach*, DJI Phantom 3, 18 photos à 40 m).
+- Limites assumées : sol supposé plat (pas de modèle numérique de terrain), arbres hauts légèrement décalés,
+  précision absolue = celle du GPS du drone (quelques mètres). Suffisant pour situer le troupeau, pas pour du cadastre.
