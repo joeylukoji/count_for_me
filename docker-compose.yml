@@ -1,0 +1,9 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment: { POSTGRES_DB: cfm, POSTGRES_USER: cfm, POSTGRES_PASSWORD: cfm }
+  api:
+    build: ./backend
+    environment: { DB_NAME: cfm, DB_USER: cfm, DB_PASSWORD: cfm, DB_HOST: db }
+    ports: ["8000:8000"]
+    depends_on: [db]
