@@ -5,3 +5,4 @@ __pycache__/
 backend/media/
 *.pt
 e2e/*.png
+ml/results.jsonl
