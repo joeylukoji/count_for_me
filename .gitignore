@@ -4,3 +4,4 @@ __pycache__/
 *.sqlite3
 backend/media/
 *.pt
+e2e/*.png

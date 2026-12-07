@@ -1,6 +1,11 @@
+export const token = { get: () => localStorage.getItem("token"), set: (t: string | null) => (t ? localStorage.setItem("token", t) : localStorage.removeItem("token")) };
+
 export const api = async (path: string, opts: RequestInit = {}) => {
-  const isForm = opts.body instanceof FormData;
-  const r = await fetch(`/api/${path}`, { ...opts, headers: isForm || !opts.body ? {} : { "Content-Type": "application/json" } });
+  const headers: Record<string, string> = {};
+  if (opts.body && !(opts.body instanceof FormData)) headers["Content-Type"] = "application/json";
+  if (token.get()) headers["Authorization"] = `Token ${token.get()}`;
+  const r = await fetch(`/api/${path}`, { ...opts, headers });
+  if (r.status === 401) { token.set(null); location.reload(); }
   if (!r.ok) throw new Error(await r.text());
   return r.status === 204 ? null : r.json();
 };

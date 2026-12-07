@@ -6,7 +6,7 @@ DEBUG = True
 ALLOWED_HOSTS = ["*"]
 INSTALLED_APPS = ["django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions",
                   "django.contrib.admin", "django.contrib.messages", "django.contrib.staticfiles",
-                  "rest_framework", "corsheaders", "core"]
+                  "rest_framework", "rest_framework.authtoken", "corsheaders", "core"]
 MIDDLEWARE = ["corsheaders.middleware.CorsMiddleware", "django.contrib.sessions.middleware.SessionMiddleware",
               "django.middleware.common.CommonMiddleware", "django.contrib.auth.middleware.AuthenticationMiddleware",
               "django.contrib.messages.middleware.MessageMiddleware"]
@@ -26,3 +26,8 @@ MEDIA_ROOT = BASE_DIR / "media"
 STATIC_URL = "/static/"
 CORS_ALLOW_ALL_ORIGINS = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.TokenAuthentication"],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+}
+DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 ** 2

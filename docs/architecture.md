@@ -81,17 +81,18 @@ flowchart TD
 classDiagram
   class User
   class Farm { name; owner; lat; lon; area_ha; boundary }
-  class Cow { tag; name; breed; sex; birth_date; photo; id_status }
+  class Cow { tag; name; breed; sex; birth_date; age_years; photo; id_status }
   class Mission { name; type; date; status; source }
-  class Media { file; kind; lat; lon; altitude; gimbal_pitch; taken_at }
-  class Observation { bbox; confidence; lat; lon; loc_confidence; track_id }
+  class Media { file; kind; lat; lon; altitude; yaw; pitch; taken_at; annotated }
+  class Observation { bbox; confidence; track_id; duplicate; lat; lon; loc_confidence; suggested_cow; match_score; crop }
   class Alert { kind; message; resolved }
   User "1" --> "*" Farm
   Farm "1" --> "*" Cow
   Farm "1" --> "*" Mission
   Mission "1" --> "*" Media
   Media "1" --> "*" Observation
-  Observation "*" --> "0..1" Cow
+  Observation "*" --> "0..1" Cow : validé
+  Observation "*" --> "0..1" Cow : suggéré
   Mission "1" --> "*" Alert
   Alert "*" --> "0..1" Cow
 ```
@@ -119,3 +120,13 @@ flowchart LR
 ```
 
 Notes : Halisi n'est utilisé que pour ce que sa documentation supporte (ex. vérification d'identité opérateur) — aucune biométrie bovine supposée. Un animal non détecté = « Non observé / À vérifier », jamais « volé ».
+
+## 6. Choix d'implémentation
+- **Authentification** : token DRF ; chaque utilisateur ne voit que ses exploitations (et tout ce qui en dépend).
+- **Comptage** : YOLOv8 (COCO « cow », configurable via `CFM_CLASSES`). Vidéo : ByteTrack, 1 track = 1 animal.
+  Photos multiples : une détection projetée à moins de 3 m d'une détection d'une autre photo est marquée `duplicate`.
+- **Géolocalisation** : GPS EXIF + XMP DJI (`RelativeAltitude`, `GimbalYawDegree`, `GimbalPitchDegree`) ou CSV de télémétrie ;
+  projection sténopé sur sol plat. Précision `estimee` / `approximative` (position du drone) / `inconnue`.
+- **Identification** : signature couleur (histogramme HSV) comparée aux photos de référence → *suggestion* seulement ;
+  l'identification n'est comptée qu'après validation manuelle (`/observations/{id}/assign/`).
+- **Audit** : registre − observés validés → alertes « non observé — à vérifier » ; détections > registre → alerte d'incohérence.
