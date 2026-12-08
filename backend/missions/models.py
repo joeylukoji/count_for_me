@@ -58,6 +58,8 @@ class Observation(models.Model):
     match_score = models.FloatField(null=True, blank=True)
     bbox = models.JSONField()
     confidence = models.FloatField()
+    certainty = models.FloatField(null=True, blank=True)  # probabilité calibrée d'être un vrai bovin
+    rejected = models.BooleanField(default=False)  # écartée par l'éleveur : pas un bovin
     track_id = models.IntegerField(null=True, blank=True)
     duplicate = models.BooleanField(default=False)  # même animal déjà vu sur un autre média
     lat = models.FloatField(null=True, blank=True)

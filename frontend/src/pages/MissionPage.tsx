@@ -15,6 +15,9 @@ import { useApi } from "../hooks/useApi";
 import { day } from "../lib/format";
 import { LOCALISATION } from "../lib/labels";
 
+const REVIEW_BELOW = 0.7;  // même seuil que le backend (CFM_REVIEW_BELOW)
+const certainty = (o: Report["observations"][number]) => o.cow ? 1 : o.certainty ?? o.confidence;
+
 const CENSUS_STEPS = ["Médias", "Analyse IA", "Validation", "Certificat"];
 const MAPPING_STEPS = ["Photos", "Cartographie"];
 
@@ -35,19 +38,26 @@ function Validation({ report, onChange }: { report: Report; onChange: () => void
   const { data: herd = [] } = useApi(() => cowsApi.list(farm!.id), [farm!.id]);
   const pending = report.observations.filter(o => !o.cow && o.suggested_cow).length;
   const assign = async (obs: number, cow: string) => { await missions.assign(obs, cow ? Number(cow) : null); onChange(); };
+  const reject = async (obs: number) => { await missions.reject(obs); onChange(); };
+  // détections douteuses d'abord : ce sont elles que l'éleveur doit regarder
+  const sorted = [...report.observations].sort((a, b) => certainty(a) - certainty(b));
   return (
     <Card title={`Identification des ${report.observations.length} animaux détectés`}
           action={pending > 0 && <Button onClick={async () => { await missions.acceptSuggestions(report.id); onChange(); }}>Valider les {pending} suggestions</Button>}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {report.observations.map(o => (
-          <div key={o.id} className="flex gap-3 rounded-lg border border-stone-200 p-2 dark:border-stone-800">
+        {sorted.map(o => (
+          <div key={o.id} className={`flex gap-3 rounded-lg border p-2 ${certainty(o) < REVIEW_BELOW ? "border-amber-400 dark:border-amber-600" : "border-stone-200 dark:border-stone-800"}`}>
             {o.crop ? <img src={o.crop} className="h-16 w-16 rounded object-cover" /> : <div className="h-16 w-16 rounded bg-stone-200 dark:bg-stone-800" />}
             <div className="min-w-0 flex-1 text-xs">
               <Select aria-label="Bovin" value={o.cow ?? ""} onChange={e => assign(o.id, e.target.value)}>
                 <option value="">{o.suggested_tag ? `Suggestion : ${o.suggested_tag}` : "Non identifié"}</option>
                 {herd.filter(c => c.status === "actif").map(c => <option key={c.id} value={c.id}>{c.tag}</option>)}
               </Select>
-              <div className="mt-1 text-stone-500">confiance {Math.round(o.confidence * 100)} % · position {LOCALISATION[o.loc_confidence]}</div>
+              <div className="mt-1 text-stone-500">bovin à {Math.round(certainty(o) * 100)} % · position {LOCALISATION[o.loc_confidence]}</div>
+              {certainty(o) < REVIEW_BELOW && <div className="mt-1 flex items-center gap-2">
+                <StatusBadge tone="warning" label="À confirmer" />
+                <button className="text-stone-500 underline hover:text-red-700" onClick={() => reject(o.id)}>Pas un bovin</button>
+              </div>}
             </div>
           </div>
         ))}
@@ -77,6 +87,7 @@ export function MissionPage() {
     for (const f of Array.from(files ?? [])) await missions.upload(id, f);
   });
   const m = report.metrics;
+  const est = m.estimate;
 
   return (
     <>
@@ -116,7 +127,11 @@ export function MissionPage() {
       {done && <>
         {!mapping && <div id="summary" className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
           <StatTile label="Attendus (registre)" value={m.expected} />
-          <StatTile label="Détectés" value={m.detected} hint={m.gap ? `${m.gap > 0 ? "+" : ""}${m.gap} vs registre` : "conforme au registre"} />
+          <StatTile label="Détectés" value={m.detected} hint={<>
+            {m.gap ? `${m.gap > 0 ? "+" : ""}${m.gap} vs registre` : "conforme au registre"}
+            {est && <div title={`Intervalle de confiance à 95 % : fausses détections possibles et animaux manqués (rappel mesuré ${Math.round(est.recall * 100)} %)${est.calibrated ? "" : " — modèle non calibré"}`}>
+              entre {est.low} et {est.high} (95 %){est.review > 0 && ` · ${est.review} à confirmer`}</div>}
+          </>} />
           <StatTile label="Identifiés" value={m.identified} hint={`${m.identification_pct} % du registre`} />
           <StatTile label="Indice de confiance" value={`${m.confidence_index}/100`} hint={`note ${m.grade}`} />
         </div>}

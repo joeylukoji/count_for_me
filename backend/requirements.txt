@@ -5,6 +5,7 @@ pillow
 opencv-python-headless
 ultralytics
 sahi
+ensemble-boxes
 timm
 scipy
 lap

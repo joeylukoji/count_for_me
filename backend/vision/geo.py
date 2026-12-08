@@ -39,6 +39,25 @@ def project(lat, lon, alt, bbox, size, yaw=None, pitch=None, hfov_deg=82.1):
     return (*offset_latlon(lat, lon, *g), conf)
 
 
+def footprint_point(footprint, size, u, v):
+    """Point au sol (lat, lon) du pixel (u, v) d'après l'emprise de la photo (4 coins [lat, lon] : haut-gauche,
+    haut-droit, bas-droit, bas-gauche), recalée sur les photos voisines par la cartographie. Sol plat + sténopé :
+    l'image et le sol sont liés par une homographie, exacte à l'échelle d'une parcelle."""
+    import cv2
+    import numpy as np
+    w, h = size
+    lat0, lon0 = footprint[0]  # calcul en mètres locaux : en float32, des degrés perdraient ≈ 0,2 m
+    src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+    hom = cv2.getPerspectiveTransform(src, np.float32([to_metres(lat, lon, lat0, lon0) for lat, lon in footprint]))
+    east, north = cv2.perspectiveTransform(np.float32([[[u, v]]]), hom)[0, 0]
+    return offset_latlon(lat0, lon0, float(north), float(east))
+
+
+def to_metres(lat, lon, lat0, lon0):
+    """(est, nord) en mètres depuis (lat0, lon0)."""
+    return (lon - lon0) * 111320 * math.cos(math.radians(lat0)), (lat - lat0) * 111320
+
+
 def distance_m(a_lat, a_lon, b_lat, b_lon):
     dy = (a_lat - b_lat) * 111320
     dx = (a_lon - b_lon) * 111320 * math.cos(math.radians(a_lat))

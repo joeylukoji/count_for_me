@@ -18,6 +18,7 @@ import glob
 import json
 import os
 import sys
+sys.stdout.reconfigure(encoding="utf-8")
 from collections import defaultdict
 from pathlib import Path
 
@@ -36,7 +37,7 @@ ap.add_argument("--precision", type=float, default=0.95)
 ap.add_argument("--max-ids", type=int, default=0)
 a = ap.parse_args()
 os.environ["CFM_REID"] = a.backend
-from core import reid  # noqa
+from vision import reid  # noqa
 
 ids = defaultdict(list)
 if a.folder:

@@ -8,6 +8,7 @@ import os
 import random
 import shutil
 import sys
+sys.stdout.reconfigure(encoding="utf-8")
 from pathlib import Path
 
 import cv2
@@ -27,12 +28,14 @@ for s in ["train", "val"]:
     (out / s / "images").mkdir(parents=True, exist_ok=True)
     (out / s / "labels").mkdir(parents=True, exist_ok=True)
 
-for src, dst in [("train", "train"), ("valid", "val")]:
-    for f in (aerial / src / "images").glob("*.jpg"):
+random.seed(0)
+has_valid = (aerial / "valid" / "images").is_dir()  # absent de la copie Hugging Face : 15 % du train à la place
+for src in ["train", "valid"]:
+    for f in sorted((aerial / src / "images").glob("*.jpg")):
+        dst = "val" if src == "valid" or (not has_valid and random.random() < 0.15) else "train"
         shutil.copy(f, out / dst / "images" / f.name)
         shutil.copy(aerial / src / "labels" / (f.stem + ".txt"), out / dst / "labels" / (f.stem + ".txt"))
 
-random.seed(0)
 items = [(i, b) for i, b in arvin(arv) if os.path.basename(i).split("_")[0] not in test_dates]
 for img, boxes in items:
     split = "val" if random.random() < 0.15 else "train"

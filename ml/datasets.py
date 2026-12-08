@@ -9,7 +9,7 @@ from PIL import Image
 def yolo_split(root, split):
     for img in sorted(glob.glob(f"{root}/{split}/images/*.jpg")):
         w, h = Image.open(img).size
-        lab = img.replace("/images/", "/labels/").rsplit(".", 1)[0] + ".txt"
+        lab = os.path.join(root, split, "labels", os.path.splitext(os.path.basename(img))[0] + ".txt")
         boxes = []
         for line in open(lab) if os.path.exists(lab) else []:
             p = line.split()

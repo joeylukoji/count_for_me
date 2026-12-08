@@ -1,3 +1,5 @@
+import os
+
 from django.core.management import call_command
 
 from common.testing import FarmAPITestCase
@@ -5,7 +7,7 @@ from common.testing import FarmAPITestCase
 
 class SeedDemoTests(FarmAPITestCase):
     def test_seed_produces_a_complete_demo(self):
-        call_command("seed_demo", stdout=open("/dev/null", "w"))
+        call_command("seed_demo", stdout=open(os.devnull, "w"))
         token = self.client.post("/api/auth/login/", {"username": "demo", "password": "demo1234"}, format="json").data["token"]
         self.client.credentials(HTTP_AUTHORIZATION="Token " + token)
         farm = self.client.get("/api/farms/").data[0]
@@ -15,4 +17,4 @@ class SeedDemoTests(FarmAPITestCase):
         self.assertEqual(d["herd"]["stocking"]["status"], "ok")
         self.assertEqual(d["herd"]["movements"]["exits_by_reason"], {"vendu": 2, "mort": 1, "perdu": 1})
         self.assertEqual(d["last_audit"]["grade"], "A")
-        call_command("seed_demo", stdout=open("/dev/null", "w"))  # relançable
+        call_command("seed_demo", stdout=open(os.devnull, "w"))  # relançable

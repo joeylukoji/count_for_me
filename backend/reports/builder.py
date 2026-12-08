@@ -12,6 +12,7 @@ def report(mission):
         "not_observed": [{"tag": a.cow.tag, "level": a.level}
                          for a in mission.alerts.filter(kind="non_observe").select_related("cow").order_by("cow__tag")],
         "observations": [{"id": o.id, "lat": o.lat, "lon": o.lon, "confidence": round(o.confidence, 2),
+                          "certainty": o.certainty,
                           "loc_confidence": o.loc_confidence, "cow": o.cow_id, "cow_tag": o.cow.tag if o.cow else None,
                           "suggested_cow": o.suggested_cow_id,
                           "suggested_tag": o.suggested_cow.tag if o.suggested_cow else None,

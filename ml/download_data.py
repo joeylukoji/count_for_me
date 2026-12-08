@@ -9,6 +9,8 @@ Sources (licences libres) :
 - videos   : vidéos de drone de bovins sur Wikimedia Commons (CC-BY / CC-BY-SA)
 - opencows : OpenCows2020 (Université de Bristol) — identités individuelles de bovins vus du dessus (ré-id)
 """
+import sys
+sys.stdout.reconfigure(encoding="utf-8")
 import argparse
 import collections
 import os

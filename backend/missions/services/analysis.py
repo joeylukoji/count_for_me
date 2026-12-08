@@ -1,4 +1,7 @@
-"""Analyse d'une mission : détection / suivi (vision), géolocalisation, dédoublonnage, ré-identification."""
+"""Analyse d'une mission : cartographie, détection / suivi (vision), géolocalisation, dédoublonnage,
+probabilité de chaque animal, ré-identification."""
+import math
+import os
 from pathlib import Path
 
 import cv2
@@ -6,11 +9,11 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 
 from farms.models import Cow
-from vision import detection, geo, reid, tracking
-from . import audit
+from vision import counting, dedup, detection, geo, reid, tracking
+from . import audit, orthophoto
 from ..models import Alert, Observation
 
-DEDUP_RADIUS_M = 3.0
+DEDUP_M = float(os.getenv("CFM_DEDUP_M", "2.0"))  # écart max. au sol entre deux vues d'un même animal
 
 
 def gallery(farm):
@@ -31,7 +34,8 @@ def _detections(media):
     out = Path(settings.MEDIA_ROOT) / rel
     if media.kind == "video":
         animals, size, _ = tracking.track_video(media.file.path, out_path=out)
-        dets = [{"bbox": a["bbox"], "conf": a["conf"], "track": a["track"], "views": a["views"]} for a in animals]
+        dets = [{"bbox": a["bbox"], "conf": a["conf"], "track": a["track"], "views": a["views"],
+                 "certainty": a["certainty"]} for a in animals]
     else:
         dets, size = detection.detect_image(media.file.path, out)
         img = cv2.imread(media.file.path)
@@ -50,19 +54,47 @@ def _fill_metadata(media):
                 setattr(media, k, v)
 
 
-def _observe(media, det, size, kept):
-    lat, lon, lc = geo.project(media.lat, media.lon, media.altitude, det["bbox"], size, media.yaw, media.pitch)
-    o = Observation(media=media, bbox=det["bbox"], confidence=det["conf"], track_id=det["track"],
-                    lat=lat, lon=lon, loc_confidence=lc)
+def _locate(media, det, size):
+    """Position au sol : emprise de la photo recalée sur ses voisines si la cartographie l'a produite (corrige la
+    dérive GPS et un cap de nacelle faux), sinon projection depuis la position et les angles du drone."""
+    u, v = (det["bbox"][0] + det["bbox"][2]) / 2, (det["bbox"][1] + det["bbox"][3]) / 2
+    if media.kind == "image" and media.footprint:
+        return (*geo.footprint_point(media.footprint, size, u, v), "estimee")
+    return geo.project(media.lat, media.lon, media.altitude, det["bbox"], size, media.yaw, media.pitch)
+
+
+def _observe(media, det, size):
+    """Observation (non enregistrée) et vues de l'animal. o.off_centre ∈ [0, 1] : 0 au centre de la photo."""
+    lat, lon, lc = _locate(media, det, size)
+    conf = det["conf"]
+    o = Observation(media=media, bbox=det["bbox"], confidence=conf, track_id=det["track"], lat=lat, lon=lon,
+                    loc_confidence=lc, certainty=round(det.get("certainty", counting.certainty(conf)), 3))
     views = [v for v in det["views"] if v is not None and v.size]
     if views:
         x1, y1 = int(det["bbox"][0]), int(det["bbox"][1])
         o.crop.save(f"{media.id}_{x1}_{y1}.jpg", ContentFile(cv2.imencode(".jpg", views[0])[1].tobytes()), save=False)
-    if lc == "estimee":
-        o.duplicate = any(k.media_id != media.id and geo.distance_m(lat, lon, k.lat, k.lon) < DEDUP_RADIUS_M
-                          for k in kept if k.loc_confidence == "estimee")
-    o.save()
+    w, h = size
+    o.off_centre = math.hypot((det["bbox"][0] + det["bbox"][2]) / w - 1, (det["bbox"][1] + det["bbox"][3]) / h - 1) / math.sqrt(2)
     return o, views
+
+
+def _deduplicate(found):
+    """Un seul animal par groupe de vues (vision.dedup) : on garde la vue la plus sûre et la plus centrale (animal
+    entier, image la moins déformée), placée à la position moyenne du groupe ; les autres sont des doublons."""
+    located = [o for o, _ in found if o.loc_confidence == "estimee"]
+    if len(located) < 2:
+        return
+    lat0, lon0 = located[0].lat, located[0].lon
+    pts = [(o.media_id, *geo.to_metres(o.lat, o.lon, lat0, lon0)) for o in located]
+    for g in dedup.groups(pts, DEDUP_M):
+        members = [located[i] for i in g]
+        keep = max(members, key=lambda o: o.certainty - 0.3 * o.off_centre)
+        for o in members:
+            o.duplicate = o is not keep
+        if len(members) > 1:
+            keep.lat = sum(o.lat for o in members) / len(members)
+            keep.lon = sum(o.lon for o in members) / len(members)
+            keep.certainty = max(o.certainty for o in members)
 
 
 def _suggest_identities(farm, pending):
@@ -82,22 +114,21 @@ def analyze(mission):
     mission.save()
     try:
         Observation.objects.filter(media__mission=mission).delete()
-        kept, pending = [], []
         for media in mission.media.all():
             _fill_metadata(media)
-            if not mission.counts_animals:  # cartographie seule : métadonnées de vol, pas de détection
-                media.save()
-                continue
-            dets, size = _detections(media)
             media.save()
-            for det in dets:
-                obs, views = _observe(media, det, size, kept)
-                if not obs.duplicate:
-                    kept.append(obs)
-                    if views:
-                        pending.append((obs, views))
-        _suggest_identities(mission.farm, pending)
-        mission.detected_count = len(kept)
+        orthophoto.build(mission)  # emprises recalées des photos : base de la géolocalisation et du dédoublonnage
+        if mission.counts_animals:  # cartographie seule : métadonnées de vol et orthophoto, pas de détection
+            found = []
+            for media in mission.media.all():
+                dets, size = _detections(media)
+                media.save(update_fields=["annotated"])
+                found += [_observe(media, det, size) for det in dets]
+            _deduplicate(found)
+            for o, _ in found:
+                o.save()
+            _suggest_identities(mission.farm, [(o, v) for o, v in found if not o.duplicate and v])
+            mission.detected_count = sum(not o.duplicate for o, _ in found)
         mission.status = "terminee"
     except Exception as e:
         mission.status = "erreur"
@@ -110,6 +141,8 @@ def analyze(mission):
 def assign(obs, cow):
     """Validation (ou correction) par l'éleveur de l'identité d'une observation."""
     obs.cow = cow
+    if cow:
+        obs.rejected = False
     obs.save()
     if cow:
         Cow.objects.filter(id=cow.id).update(id_status="identifie")
@@ -126,3 +159,16 @@ def accept_suggestions(mission):
     Cow.objects.filter(id__in=[o.cow_id for o in pending]).update(id_status="identifie")
     audit.run(mission)
     return len(pending)
+
+
+def reject(obs, rejected=True):
+    """L'éleveur écarte une détection (ombre, pierre, autre animal…) ou revient sur ce choix."""
+    obs.rejected = rejected
+    if rejected:
+        obs.cow = None
+    obs.save()
+    mission = obs.media.mission
+    mission.detected_count = audit.unique_observations(mission).count()
+    mission.save(update_fields=["detected_count"])
+    audit.run(mission)
+    return obs

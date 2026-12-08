@@ -19,7 +19,8 @@ Lubumbashi, 4 recensements mensuels photographiés en grille, avec orthophoto, 2
 1. **Exploitation** : position, superficie, capacité de charge (UBT/ha), prix par catégorie.
 2. **Registre** : saisie ou import CSV ; âge, catégorie et UBT calculés ; statut (actif, vendu, mort, perdu) daté.
 3. **Mission** : import des photos/vidéos du drone (ou envoi par l'application Android DJI) + télémétrie facultative.
-4. **Analyse IA** : comptage sans doublon, géolocalisation, suggestion d'identité ; validation en un clic.
+4. **Analyse IA** : comptage sans doublon avec **intervalle de confiance** (« 52, entre 50 et 54 »), géolocalisation,
+   suggestion d'identité ; les détections douteuses sont en tête de liste (« Pas un bovin » pour les écarter).
    Les photos du vol sont **numérisées sur la carte** : orthophoto assemblée et emprise de chaque photo.
 5. **Certificat** : empreinte SHA-256 + QR code ; page publique `/verify/<empreinte>` qui détecte toute altération.
 6. **Tableau de bord** : effectif, UBT, valeur, charge, indice de confiance (A–D), tendance des recensements,
@@ -35,7 +36,7 @@ Règle métier : un animal non vu n'est jamais déclaré perdu ou volé — il e
 | `backend/missions` | missions, médias, observations, alertes ; services `analysis`, `audit`, `telemetry` ; `seed_demo` |
 | `backend/analytics` | `calculators.py` (calculs métier purs), tableau de bord, carte |
 | `backend/reports` | rapport imprimable, certificat (SHA-256, QR), vérification publique |
-| `backend/vision` | IA sans Django : détection YOLO + SAHI, suivi vidéo BoT-SORT, ré-id MegaDescriptor, projection au sol |
+| `backend/vision` | IA sans Django : détection YOLO + SAHI + TTA/WBF, suivi vidéo BoT-SORT, dédoublonnage un-à-un entre photos, fiabilité du comptage (calibration, intervalle), ré-id MegaDescriptor, projection au sol |
 | `backend/cartography` | orthomosaïque sans Django : redressement des photos, recalage SIFT, assemblage géoréférencé |
 | `backend/common` | filtrage par propriétaire, utilitaires de test |
 | `frontend/src` | `api/` client typé · `components/` UI et graphiques · `pages/` · `context/` exploitation courante |
@@ -47,7 +48,7 @@ Règle métier : un animal non vu n'est jamais déclaré perdu ou volé — il e
 |---|---|
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST` | PostgreSQL (SQLite sinon) |
 | `PUBLIC_WEB_URL` | URL du front utilisée dans les QR codes de certificat |
-| `CFM_WEIGHTS`, `CFM_CLASSES`, `CFM_CONF`, `CFM_SLICE` | détecteur (par défaut `backend/models/cattle.pt` s'il existe, sinon YOLO COCO « cow ») |
+| `CFM_WEIGHTS`, `CFM_CLASSES`, `CFM_CONF`, `CFM_SLICE`, `CFM_TTA` | détecteur (par défaut `backend/models/cattle.pt` et sa calibration `cattle.json`, sinon YOLO COCO « cow ») — voir [ml/README.md](ml/README.md) |
 | `CFM_REID` | `hsv` pour forcer la ré-id couleur (sans téléchargement de MegaDescriptor) |
 | `HALISI_BASE_URL`, `HALISI_API_KEY` | API Halisi |
 
@@ -56,7 +57,7 @@ Registre CSV : `tag,name,breed,sex,birth_date,age_years,weight_kg,status,exit_da
 
 ## Tests
 ```bash
-cd backend && python manage.py test        # 58 tests : calculs métier, API, audit, certificat, CSV, démo, cartographie, projection, ré-id, suivi vidéo, YOLO réel si yolov8n.pt présent
+cd backend && python manage.py test        # 71 tests : calculs métier, API, audit, certificat, CSV, démo, cartographie, projection, dédoublonnage, intervalle de comptage, fusion WBF, ré-id, suivi vidéo, YOLO réel si yolov8n.pt présent
 ```
 ```bash
 cd frontend && npm run build               # vérification TypeScript + build

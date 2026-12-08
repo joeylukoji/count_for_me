@@ -1,18 +1,30 @@
 """Audit du cheptel : registre attendu vs observations d'une mission → indicateurs et alertes."""
 from analytics import calculators
+from vision import counting
 from ..models import Alert, Mission, Observation
 
 
 def unique_observations(mission):
-    return Observation.objects.filter(media__mission=mission, duplicate=False)
+    """Un enregistrement par animal : ni doublon d'une autre photo, ni détection écartée par l'éleveur."""
+    return Observation.objects.filter(media__mission=mission, duplicate=False, rejected=False)
+
+
+def count_estimate(mission):
+    """Intervalle de confiance du comptage. Un animal identifié par l'éleveur est certain."""
+    obs = unique_observations(mission)
+    probs = [1.0 if cow else counting.certainty(conf) if p is None else p
+             for cow, p, conf in obs.values_list("cow", "certainty", "confidence")]
+    videos = obs.filter(media__kind="video").count()
+    return counting.estimate(probs, kind="video" if videos > len(probs) / 2 else "photo")
 
 
 def metrics(mission):
     obs = unique_observations(mission)
-    return calculators.audit_metrics(
+    return {**calculators.audit_metrics(
         expected=mission.expected_cows().count(), detected=obs.count(),
         identified=obs.exclude(cow=None).values("cow").distinct().count(),
-        located=obs.filter(loc_confidence="estimee").count(), observations=obs.count())
+        located=obs.filter(loc_confidence="estimee").count(), observations=obs.count()),
+        "estimate": count_estimate(mission).as_dict()}
 
 
 def missed_streaks(farm, until=None):
@@ -46,8 +58,13 @@ def run(mission):
     if unknown:
         alerts.append(Alert(mission=mission, kind="non_identifie",
                             message=f"{unknown} détection(s) sans correspondance validée avec le registre"))
+    est = count_estimate(mission)
+    if est.review:
+        alerts.append(Alert(mission=mission, kind="a_confirmer",
+                            message=f"{est.review} détection(s) douteuse(s) : confirmer ou écarter sur les photos"))
     expected = mission.expected_cows().count()
     if mission.status != "creee" and obs.count() > expected:
-        alerts.append(Alert(mission=mission, kind="incoherence", level="serious",
-                            message=f"{obs.count()} animaux détectés pour {expected} attendus — vérifier le registre"))
+        doubt = f", dont {est.review} douteuse(s)" if est.review else ""
+        alerts.append(Alert(mission=mission, kind="incoherence", level="serious" if est.low > expected else "warning",
+                            message=f"{obs.count()} animaux détectés{doubt} pour {expected} attendus — vérifier le registre"))
     Alert.objects.bulk_create(alerts)

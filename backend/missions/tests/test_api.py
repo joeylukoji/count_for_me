@@ -123,6 +123,26 @@ class MissionFlowTests(FarmAPITestCase):
         self.assertEqual(Observation.objects.filter(duplicate=True).count(), 2)
         self.assertIn("incoherence", [a["kind"] for a in r["alerts"]])
 
+    @mock.patch("vision.counting.CAL", {"calibration": [[0, 0], [0.3, 0.4], [0.6, 0.9], [1, 0.99]], "recall": 0.95})
+    def test_doubtful_detection_can_be_rejected(self, detect):
+        detect.side_effect = lambda path, out_path=None: ([
+            {"bbox": [10, 10, 110, 110], "conf": 0.95, "track": None},
+            {"bbox": [500, 300, 600, 400], "conf": 0.2, "track": None}], (640, 480))  # ombre ? pierre ?
+        self.cow("B-001")
+        m = self.mission()
+        self.upload(m["id"], herd_image(name="a.jpg"))
+        r = self.analyze(m["id"])
+        est = r["metrics"]["estimate"]
+        self.assertEqual((est["count"], est["review"]), (2, 1))
+        self.assertTrue(est["low"] <= 1 and est["high"] >= 2)
+        self.assertIn("a_confirmer", [a["kind"] for a in r["alerts"]])
+        doubtful = min(r["observations"], key=lambda o: o["certainty"])
+        self.client.post(f"/api/observations/{doubtful['id']}/reject/", {"rejected": True}, format="json")
+        r = self.client.get(f"/api/missions/{m['id']}/report/").data
+        self.assertEqual((r["metrics"]["detected"], r["metrics"]["estimate"]["review"]), (1, 0))
+        self.assertNotIn("a_confirmer", [a["kind"] for a in r["alerts"]])
+        self.assertEqual(self.client.get(f"/api/missions/{m['id']}/").data["detected_count"], 1)
+
     def test_without_gps(self, _):
         m = self.mission()
         self.upload(m["id"], herd_image(name="a.jpg"))

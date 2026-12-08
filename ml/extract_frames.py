@@ -6,6 +6,7 @@ python ml/extract_frames.py ma_video.MP4 --every 1.0 --out data/mes_images --pre
 """
 import argparse
 import sys
+sys.stdout.reconfigure(encoding="utf-8")
 from pathlib import Path
 
 import cv2
@@ -20,7 +21,7 @@ ap.add_argument("--prelabel", action="store_true")
 a = ap.parse_args()
 out = Path(a.out); (out / "images").mkdir(parents=True, exist_ok=True); (out / "labels").mkdir(exist_ok=True)
 if a.prelabel:
-    from core import ai
+    from vision import detection as ai
 cap = cv2.VideoCapture(a.video)
 fps = cap.get(cv2.CAP_PROP_FPS) or 30
 step, i, n = max(1, int(fps * a.every)), 0, 0

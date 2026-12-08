@@ -32,6 +32,7 @@ export const missions = {
   report: (id: number) => get<Report>(`missions/${id}/report/`),
   certify: (id: number) => post<{ hash: string; url: string }>(`missions/${id}/certify/`),
   assign: (observation: number, cow: number | null) => post(`observations/${observation}/assign/`, { cow }),
+  reject: (observation: number, rejected = true) => post(`observations/${observation}/reject/`, { rejected }),
 };
 export const alerts = {
   open: (farm: number) => get<Alert[]>(`alerts/?mission__farm=${farm}&resolved=false`),

@@ -20,12 +20,17 @@ export interface Media {
 }
 export interface Orthophoto { mission: number; name: string; date: string; url: string; bounds: [LatLng, LatLng] }
 export interface Coverage { mission: number; lat: number; lon: number; footprint: LatLng[] | null }
+/** Comptage avec intervalle de confiance à 95 % (fausses détections possibles et animaux manqués). */
+export interface CountEstimate {
+  count: number; expected: number; low: number; high: number; sure: number; review: number; recall: number; calibrated: boolean;
+}
 export interface Metrics {
   expected: number; detected: number; identified: number; gap: number; gap_pct: number | null;
   count_agreement_pct: number; identification_pct: number; localisation_pct: number; confidence_index: number; grade: string;
+  estimate?: CountEstimate;
 }
 export interface ReportObservation {
-  id: number; lat: number | null; lon: number | null; confidence: number; loc_confidence: string; cow: number | null;
+  id: number; lat: number | null; lon: number | null; confidence: number; certainty: number | null; loc_confidence: string; cow: number | null;
   cow_tag: string | null; suggested_cow: number | null; suggested_tag: string | null; match_score: number | null; crop: string | null;
 }
 export interface Report {

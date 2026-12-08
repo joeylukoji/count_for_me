@@ -8,14 +8,15 @@ Chaîne :
 4. Recollage des pistes fragmentées (vache perdue puis retrouvée : occlusion, sortie/retour dans le champ) :
    deux pistes disjointes dans le temps, proches en coordonnées « mosaïque » (repère de la 1re image,
    via le mouvement caméra cumulé) et d'apparence semblable (MegaDescriptor) = un seul animal.
-5. Pour chaque animal : meilleure vue, plusieurs vues pour la ré-identification, position dans l'image.
+5. Pour chaque animal : meilleure vue, plusieurs vues pour la ré-identification, position dans l'image et
+   probabilité d'être un vrai bovin (counting.track_certainty, sur ses meilleures images).
 """
 import os
 from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import detection, reid
+from . import counting, detection, reid
 
 TARGET_FPS = float(os.getenv("CFM_TRACK_FPS", "10"))  # images analysées par seconde
 MIN_HITS = int(os.getenv("CFM_MIN_HITS", "3"))
@@ -34,6 +35,7 @@ class Track:
     best_conf: float = 0.0
     best_bbox: list = None
     best_frame: int = 0
+    confs: list = field(default_factory=list)
     views: list = field(default_factory=list)  # [(score, crop)]
     world: list = field(default_factory=list)  # centres dans le repère de la 1re image
     size: list = field(default_factory=list)
@@ -42,6 +44,7 @@ class Track:
         x1, y1, x2, y2 = bbox
         self.first = self.first if self.hits else i
         self.last, self.hits = i, self.hits + 1
+        self.confs.append(conf)
         if conf > self.best_conf:
             self.best_conf, self.best_bbox, self.best_frame = conf, list(map(float, bbox)), i
         c = M @ np.array([(x1 + x2) / 2, (y1 + y2) / 2, 1.0])
@@ -111,10 +114,10 @@ def _merge(tracks, use_appearance=True):
 
 
 def track_video(path, out_path=None, max_frames=None, detector=None, use_appearance=True, vis_video=None):
-    """Renvoie (animaux, (w, h), stats). animal = {track, bbox, conf, hits, first, last, views, frame_idx}."""
+    """Renvoie (animaux, (w, h), stats). animal = {track, bbox, conf, hits, first, last, views, frame_idx, certainty}."""
     import cv2
     from ultralytics.trackers.utils.gmc import GMC
-    detector = detector or detection.detect
+    detector = detector or (lambda f: detection.detect(f, kind="video"))
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         raise ValueError("Vidéo illisible (codec non pris en charge ?)")
@@ -169,7 +172,8 @@ def track_video(path, out_path=None, max_frames=None, detector=None, use_appeara
         views = sorted((v for t in g for v in t.views), key=lambda v: -v[0])[:MAX_VIEWS]
         animals.append({"track": min(t.id for t in g), "bbox": best.best_bbox, "conf": best.best_conf,
                         "hits": sum(t.hits for t in g), "first": min(t.first for t in g),
-                        "last": max(t.last for t in g), "views": [v[1] for v in views], "frame_idx": best.best_frame})
+                        "last": max(t.last for t in g), "views": [v[1] for v in views], "frame_idx": best.best_frame,
+                        "certainty": counting.track_certainty([c for t in g for c in t.confs])})
     stats = {"frames": n, "fps": fps, "stride": stride, "raw_tracks": len(tracks), "kept_tracks": len(kept),
              "animals": len(animals)}
     return animals, size, stats

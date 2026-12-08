@@ -26,8 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ml"))
 sys.path.insert(0, str(ROOT / "backend"))
 os.environ.setdefault("CFM_REID", "auto")
+sys.stdout.reconfigure(encoding="utf-8")
 from datasets import arvin  # noqa
-from core import ai, video  # noqa
+from vision import detection as ai, tracking as video  # noqa
 
 
 def flyover_from_photo(img_path, boxes, out, view=(1280, 720), scale=0.5, seconds=8, fps=30, seed=0):
